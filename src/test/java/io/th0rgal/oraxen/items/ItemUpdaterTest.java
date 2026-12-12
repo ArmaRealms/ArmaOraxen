@@ -27,6 +27,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -118,6 +119,11 @@ class ItemUpdaterTest {
     @Test
     void configuredEnchantmentsAreRestoredOnAnUnenchantedItem() {
         assertEquals(Map.of(efficiency, 5), update(Map.of(), Map.of(efficiency, 5)));
+    }
+
+    @Test
+    void matchingSchemaHashDoesNotHideChangedEnchantments() {
+        assertEquals(Map.of(efficiency, 5), update(Map.of(fortune, 3), Map.of(efficiency, 5), true));
     }
 
     @Test
@@ -358,8 +364,14 @@ class ItemUpdaterTest {
 
     private Map<Enchantment, Integer> update(Map<Enchantment, Integer> oldEnchants,
                                            Map<Enchantment, Integer> configuredEnchants) {
+        return update(oldEnchants, configuredEnchants, false);
+    }
+
+    private Map<Enchantment, Integer> update(Map<Enchantment, Integer> oldEnchants,
+                                           Map<Enchantment, Integer> configuredEnchants, boolean matchingHash) {
         ItemStack oldItem = item(oldEnchants);
         ItemStack newItem = item(configuredEnchants);
+        when(newItem.getType()).thenReturn(Material.PAPER);
         ItemMeta newMeta = newItem.getItemMeta();
         Map<Enchantment, Integer> applied = new HashMap<>(configuredEnchants);
         doAnswer(call -> { applied.put(call.getArgument(0), call.getArgument(1)); return true; })
@@ -369,8 +381,16 @@ class ItemUpdaterTest {
         items.when(() -> OraxenItems.getIdByItem(oldItem)).thenReturn("test");
         items.when(() -> OraxenItems.getOptionalItemById("test")).thenReturn(Optional.of(builder));
         when(builder.build()).thenReturn(newItem);
+        if (matchingHash) {
+            long hash = ItemCompiler.compile("test", builder).schemaFingerprint();
+            when(oldItem.hasItemMeta()).thenReturn(true);
+            PersistentDataContainer pdc = oldItem.getItemMeta().getPersistentDataContainer();
+            when(pdc.has(ItemCompiler.SCHEMA_HASH_KEY, PersistentDataType.LONG)).thenReturn(true);
+            when(pdc.get(ItemCompiler.SCHEMA_HASH_KEY, PersistentDataType.LONG)).thenReturn(hash);
+        }
         NMSHandler handler = mock(NMSHandler.class);
         when(handler.copyItemNBTTags(oldItem, newItem)).thenReturn(newItem);
+        when(handler.applyGenericComponents(newItem, Map.of(), builder.unsetComponents())).thenReturn(newItem);
         handlers.when(NMSHandlers::getHandler).thenReturn(handler);
         assertSame(newItem, ItemUpdater.updateItem(oldItem));
         return applied;

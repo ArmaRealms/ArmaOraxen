@@ -1,11 +1,16 @@
 package io.th0rgal.oraxen.mechanics.provided.gameplay.furniture;
 
+import io.th0rgal.oraxen.utils.VectorUtils;
 import io.th0rgal.oraxen.utils.logs.Logs;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemDisplay;
+import org.bukkit.util.Transformation;
+import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionfc;
 import org.joml.Vector3f;
 
 import java.util.Arrays;
@@ -13,7 +18,7 @@ import java.util.Objects;
 
 public class DisplayEntityProperties {
     //private final Color glowColor;
-    private Integer viewRange;
+    private Float viewRange;
     private final Display.Brightness brightness;
     private ItemDisplay.ItemDisplayTransform displayTransform;
     private Display.Billboard trackingRotation;
@@ -40,32 +45,23 @@ public class DisplayEntityProperties {
     }
 
     public DisplayEntityProperties(ConfigurationSection configSection) {
-        String itemID = configSection.getParent().getParent().getParent().getName();
+        this(configSection, configSection.getParent().getParent().getParent().getName());
+    }
+
+    public DisplayEntityProperties(ConfigurationSection configSection, String itemID) {
         //glowColor = Utils.toColor(configSection.getString("glow_color", ""));
-        viewRange = configSection.getInt("view_range");
-        interpolationDuration = configSection.getInt("interpolation_duration");
-        interpolationDelay = configSection.getInt("interpolation_delay");
-        shadowStrength = (float) configSection.getDouble("shadow_strength");
-        shadowRadius = (float) configSection.getDouble("shadow_radius");
+        viewRange = getFloat(configSection, "view_range");
+        interpolationDuration = getInteger(configSection, "interpolation_duration");
+        interpolationDelay = getInteger(configSection, "interpolation_delay");
+        shadowStrength = getFloat(configSection, "shadow_strength");
+        shadowRadius = getFloat(configSection, "shadow_radius");
         displayWidth = (float) configSection.getDouble("displayWidth", 0);
         displayHeight = (float) configSection.getDouble("displayHeight", 0);
-        if (configSection.isConfigurationSection("scale"))
-            scale = new Vector3f((float) configSection.getDouble("scale.x", 1.0),
-                    (float) configSection.getDouble("scale.y", 1.0),
-                    (float) configSection.getDouble("scale.z", 1.0));
-        else scale = null;
-
-        if (configSection.isConfigurationSection("translation"))
-            translation = new Vector3f((float) configSection.getDouble("translation.x", 0.0),
-                    (float) configSection.getDouble("translation.y", 0.0),
-                    (float) configSection.getDouble("translation.z", 0.0));
-        else translation = null;
-
-        if (viewRange == 0) viewRange = null;
-        if (interpolationDuration == 0) interpolationDuration = null;
-        if (interpolationDelay == 0) interpolationDelay = null;
-        if (shadowStrength == 0f) shadowStrength = null;
-        if (shadowRadius == 0f) shadowRadius = null;
+        Vector configuredScale = VectorUtils.readConfigVector(configSection, "scale", true);
+        scale = configuredScale != null ? configuredScale.toVector3f() : null;
+        String translationKey = configSection.contains("translation") ? "translation" : "offset";
+        Vector configuredTranslation = VectorUtils.readConfigVector(configSection, translationKey, false);
+        translation = configuredTranslation != null ? configuredTranslation.toVector3f() : null;
 
         try {
             displayTransform = ItemDisplay.ItemDisplayTransform.valueOf(configSection.getString("display_transform", ItemDisplay.ItemDisplayTransform.NONE.name()));
@@ -80,7 +76,7 @@ public class DisplayEntityProperties {
             trackingRotation = Display.Billboard.valueOf(configSection.getString("tracking_rotation", Display.Billboard.FIXED.name()));
         } catch (IllegalArgumentException e) {
             Logs.logError("Use of illegal tracking-rotation in " + itemID + " furniture.");
-            Logs.logError("Allowed ones are: " + Arrays.stream(ItemDisplay.ItemDisplayTransform.values()).toList().stream().map(Enum::name));
+            Logs.logError("Allowed ones are: " + Arrays.stream(Display.Billboard.values()).map(Enum::name).toList());
             Logs.logWarning("Set tracking-rotation to FIXED for " + itemID);
             trackingRotation = Display.Billboard.FIXED;
         }
@@ -92,13 +88,23 @@ public class DisplayEntityProperties {
 
     }
 
+    @Nullable
+    private static Float getFloat(ConfigurationSection configSection, String key) {
+        return configSection.contains(key) ? (float) configSection.getDouble(key) : null;
+    }
+
+    @Nullable
+    private static Integer getInteger(ConfigurationSection configSection, String key) {
+        return configSection.contains(key) ? configSection.getInt(key) : null;
+    }
+
     //public boolean hasGlowColor() { return glowColor != null; }
     //public Color getGlowColor() { return glowColor; }
     public boolean hasSpecifiedViewRange() {
         return viewRange != null;
     }
 
-    public int getViewRange() {
+    public float getViewRange() {
         return viewRange;
     }
 
@@ -179,17 +185,25 @@ public class DisplayEntityProperties {
     }
 
     public boolean ensureSameDisplayProperties(@NotNull Entity entity) {
+        return ensureSameDisplayProperties(entity, null);
+    }
+
+    public boolean ensureSameDisplayProperties(@NotNull Entity entity, @Nullable Quaternionfc modelRotation) {
         if (!(entity instanceof ItemDisplay itemDisplay)) return false;
         itemDisplay.setItemDisplayTransform(displayTransform);
         itemDisplay.setBillboard(Objects.requireNonNullElse(trackingRotation, Display.Billboard.FIXED));
-        itemDisplay.setBrightness(Objects.requireNonNullElse(brightness, new Display.Brightness(0,0)));
+        itemDisplay.setBrightness(brightness);
         itemDisplay.setShadowRadius(Objects.requireNonNullElse(shadowRadius, 0f));
-        itemDisplay.setShadowStrength(Objects.requireNonNullElse(shadowStrength, 0f));
-        itemDisplay.setViewRange(Objects.requireNonNullElse(viewRange, 0));
+        itemDisplay.setShadowStrength(Objects.requireNonNullElse(shadowStrength, 1f));
+        itemDisplay.setViewRange(Objects.requireNonNullElse(viewRange, 1f));
         itemDisplay.setInterpolationDuration(Objects.requireNonNullElse(interpolationDuration, 0));
         itemDisplay.setInterpolationDelay(Objects.requireNonNullElse(interpolationDelay, 0));
-        itemDisplay.getTransformation().getScale().set(Objects.requireNonNullElse(scale, new Vector3f(1,1,1)));
-        itemDisplay.getTransformation().getTranslation().set(Objects.requireNonNullElse(translation, new Vector3f(0,0,0)));
+        Transformation transformation = itemDisplay.getTransformation();
+        if (modelRotation != null) transformation.getLeftRotation().set(modelRotation);
+        float defaultScale = displayTransform == ItemDisplay.ItemDisplayTransform.FIXED ? 0.5f : 1f;
+        transformation.getScale().set(Objects.requireNonNullElse(scale, new Vector3f(defaultScale)));
+        transformation.getTranslation().set(Objects.requireNonNullElse(translation, new Vector3f(0,0,0)));
+        itemDisplay.setTransformation(transformation);
 
         return true;
     }

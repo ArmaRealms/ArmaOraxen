@@ -177,6 +177,7 @@ public class OraxenPlugin extends JavaPlugin {
         resourcePack.generate();
         RecipesManager.load(this);
         invManager = new InvManager();
+        Bukkit.getPluginManager().registerEvents(invManager, this);
         if (!VersionUtil.atOrAbove("1.21.2"))
             ArmorEquipEvent.registerListener(this);
         studioSyncService = new StudioSyncService(this);
@@ -263,6 +264,12 @@ public class OraxenPlugin extends JavaPlugin {
         CompatibilitiesManager.disableCompatibilities();
         OraxenCommand.unregisterAll();
         Message.PLUGIN_UNLOADED.log();
+        // The native adapter reaches the NMS handler, so remove the listeners before shutting it down.
+        if (packetAdapter != null) {
+            packetAdapter.removeInventoryListener();
+            packetAdapter.removeTitleListener();
+            packetAdapter.removeScoreboardListener();
+        }
         NMSHandlers.shutdown();
     }
 
